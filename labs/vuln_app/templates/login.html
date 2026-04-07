@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vuln Lab - Login</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            color: #e0e0e0;
+            font-family: 'Courier New', monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-image:
+                radial-gradient(circle at 20% 50%, rgba(233, 69, 96, 0.05) 0%, transparent 50%),
+                radial-gradient(circle at 80% 50%, rgba(22, 199, 154, 0.05) 0%, transparent 50%);
+        }
+        .login-container {
+            background: #1a1a2e;
+            border: 1px solid #333;
+            border-radius: 12px;
+            padding: 40px;
+            width: 100%;
+            max-width: 420px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+        }
+        h1 {
+            text-align: center;
+            color: #e94560;
+            margin-bottom: 8px;
+            font-size: 24px;
+        }
+        .subtitle {
+            text-align: center;
+            color: #666;
+            font-size: 12px;
+            margin-bottom: 30px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 6px;
+            color: #888;
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        input[type="text"],
+        input[type="password"] {
+            width: 100%;
+            padding: 12px 16px;
+            background: #0f0f23;
+            border: 1px solid #333;
+            border-radius: 6px;
+            color: #e0e0e0;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+        input:focus {
+            outline: none;
+            border-color: #e94560;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background: #e94560;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-family: 'Courier New', monospace;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.3s;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+        button:hover {
+            background: #c73652;
+        }
+        .error {
+            background: rgba(233, 69, 96, 0.15);
+            border: 1px solid #e94560;
+            border-radius: 6px;
+            padding: 12px;
+            margin-bottom: 20px;
+            color: #e94560;
+            font-size: 13px;
+            text-align: center;
+        }
+        .hint-box {
+            margin-top: 24px;
+            padding: 16px;
+            background: rgba(22, 199, 154, 0.08);
+            border: 1px dashed #16c79a;
+            border-radius: 6px;
+            font-size: 12px;
+            color: #16c79a;
+            line-height: 1.6;
+        }
+        .hint-box .hint-title {
+            font-weight: bold;
+            margin-bottom: 6px;
+            font-size: 13px;
+        }
+        .footer {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 11px;
+            color: #444;
+        }
+    </style>
+</head>
+<body>
+    <div class="login-container">
+        <h1>Vuln Lab</h1>
+        <p class="subtitle">CyberShishya Cyber Range</p>
+
+        {% if error %}
+        <div class="error">{{ error }}</div>
+        {% endif %}
+
+        <form method="POST" action="/login">
+            <div class="form-group">
+                <label for="username">Username</label>
+                <input type="text" id="username" name="username" placeholder="Enter username" autocomplete="off" required>
+            </div>
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" placeholder="Enter password" required>
+            </div>
+            <button type="submit">Login</button>
+        </form>
+
+        <div class="hint-box">
+            <div class="hint-title">Hint:</div>
+            Try logging in as admin... or think outside the box.<br>
+            <!-- TODO: Remove debug info before production -->
+            <!-- SQL Query: SELECT * FROM users WHERE username='INPUT' AND password='INPUT' -->
+            <!-- Default users: admin, user1 -->
+        </div>
+
+        <div class="footer">Intentionally Vulnerable - For Educational Use Only</div>
+    </div>
+</body>
+</html>

@@ -1,0 +1,34 @@
+version: "3.8"
+
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - db-data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - JWT_SECRET=cybershishya-range-secret-2024
+      - DATABASE_DIR=/data
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    depends_on:
+      - vuln-lab-build
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+  vuln-lab-build:
+    build: ./labs/vuln_app
+    image: vuln-lab:latest
+    # This service builds the image; the backend creates instances on demand
+    command: ["echo", "Image built successfully"]
+
+volumes:
+  db-data:
