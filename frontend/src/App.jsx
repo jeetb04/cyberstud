@@ -7,6 +7,8 @@ import Dashboard from './pages/Dashboard';
 import CTF from './pages/CTF';
 import Scoreboard from './pages/Scoreboard';
 import Admin from './pages/Admin';
+import Profile from './pages/Profile';
+import LearningPaths from './pages/LearningPaths';
 
 // Auth Context
 export const AuthContext = createContext(null);
@@ -90,6 +92,8 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route path="/paths" element={<ProtectedRoute><LearningPaths /></ProtectedRoute>} />
+          <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
           <Route
             path="/admin"
             element={

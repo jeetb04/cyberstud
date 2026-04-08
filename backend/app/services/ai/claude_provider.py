@@ -157,7 +157,7 @@ class ClaudeProvider(BaseAIProvider):
 
     @property
     def is_available(self) -> bool:
-        return self.api_key is not None
+        return self.api_key is not None and self.api_key != ""
 
     def _call_api(self, system_prompt: str, user_prompt: str) -> dict:
         """Call Claude messages API and parse JSON from the response."""

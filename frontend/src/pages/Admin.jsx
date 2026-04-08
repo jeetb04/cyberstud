@@ -14,6 +14,10 @@ export default function Admin() {
   const [genResult, setGenResult] = useState(null);
   const [genError, setGenError] = useState('');
 
+  // AI Council
+  const [councilStatus, setCouncilStatus] = useState(null);
+  const [councilLoading, setCouncilLoading] = useState(false);
+
   // Generate lab
   const [labType, setLabType] = useState('vuln-lab');
   const [labDifficulty, setLabDifficulty] = useState('L1');
@@ -76,10 +80,23 @@ export default function Admin() {
     }
   };
 
+  const fetchCouncilStatus = async () => {
+    setCouncilLoading(true);
+    try {
+      const res = await API.get('/admin/council-status');
+      setCouncilStatus(res.data);
+    } catch {
+      // silent fail
+    } finally {
+      setCouncilLoading(false);
+    }
+  };
+
   const tabs = [
     { id: 'users', label: 'Users' },
     { id: 'challenges', label: 'Challenges' },
     { id: 'generate', label: 'AI Generate' },
+    { id: 'council', label: 'AI Council' },
   ];
 
   if (loading) {
@@ -288,6 +305,18 @@ export default function Admin() {
                   <span className="text-gray-500">{genResult.category}</span>
                   <span className="text-yellow-400">Flag: {genResult.flag}</span>
                 </div>
+                {genResult.pipeline && (
+                  <div className="mt-3 pt-3 border-t border-cyber-border">
+                    <p className="text-xs text-gray-500 font-mono mb-1">// Pipeline</p>
+                    <p className="text-xs text-gray-400">{typeof genResult.pipeline === 'string' ? genResult.pipeline : JSON.stringify(genResult.pipeline)}</p>
+                  </div>
+                )}
+                {genResult.evaluation_notes && (
+                  <div className="mt-2">
+                    <p className="text-xs text-gray-500 font-mono mb-1">// Evaluation Notes</p>
+                    <p className="text-xs text-gray-400">{genResult.evaluation_notes}</p>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -352,6 +381,55 @@ export default function Admin() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* AI Council tab */}
+      {activeTab === 'council' && (
+        <div>
+          {!councilStatus && !councilLoading && (
+            <button
+              onClick={fetchCouncilStatus}
+              className="mb-6 px-5 py-2.5 bg-purple-500/10 border border-purple-500/40 text-purple-400 rounded font-semibold hover:bg-purple-500/20 transition-all"
+            >
+              Load Council Status
+            </button>
+          )}
+          {councilLoading && (
+            <div className="text-center py-8">
+              <svg className="animate-spin h-8 w-8 text-neon-green mx-auto mb-3" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+              </svg>
+              <p className="text-gray-500 font-mono text-sm">Fetching council status...</p>
+            </div>
+          )}
+          {councilStatus && (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+              {(councilStatus.members || councilStatus).map((member, idx) => {
+                const statusConfig = {
+                  active: { dot: 'bg-green-400', label: 'Active', textColor: 'text-green-400' },
+                  mock: { dot: 'bg-yellow-400', label: 'Mock', textColor: 'text-yellow-400' },
+                  'rule-based': { dot: 'bg-gray-400', label: 'Rule-based', textColor: 'text-gray-400' },
+                };
+                const st = statusConfig[member.status] || statusConfig['rule-based'];
+                return (
+                  <div key={idx} className="bg-cyber-card border border-cyber-border rounded-lg p-5">
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-sm font-semibold text-gray-200">{member.role}</h3>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full ${st.dot}`}></span>
+                        <span className={`text-xs font-mono ${st.textColor}`}>{st.label}</span>
+                      </div>
+                    </div>
+                    <p className="text-xs text-gray-500 font-mono">
+                      model: <span className="text-gray-300">{member.model || 'N/A'}</span>
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

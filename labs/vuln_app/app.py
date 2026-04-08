@@ -9,6 +9,7 @@ import sqlite3
 from flask import (
     Flask,
     render_template,
+    render_template_string,
     request,
     redirect,
     url_for,
@@ -233,9 +234,6 @@ def secret_admin_panel():
 """
     )
 
-
-# Need render_template_string for the secret panel
-from flask import render_template_string
 
 
 if __name__ == "__main__":

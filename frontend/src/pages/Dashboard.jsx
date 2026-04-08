@@ -12,6 +12,8 @@ export default function Dashboard() {
   const [labType, setLabType] = useState('vuln-lab');
   const [stats, setStats] = useState({ activeLabs: 0, ctfScore: 0, challengesSolved: 0 });
   const [error, setError] = useState('');
+  const [gamification, setGamification] = useState(null);
+  const [dailyChallenge, setDailyChallenge] = useState(null);
 
   const fetchLabs = async () => {
     try {
@@ -42,9 +44,29 @@ export default function Dashboard() {
     }
   };
 
+  const fetchGamification = async () => {
+    try {
+      const res = await API.get('/gamification/profile');
+      setGamification(res.data);
+    } catch {
+      // gamification not available yet
+    }
+  };
+
+  const fetchDaily = async () => {
+    try {
+      const res = await API.get('/daily/challenge');
+      setDailyChallenge(res.data);
+    } catch {
+      // daily challenge not available
+    }
+  };
+
   useEffect(() => {
     fetchLabs();
     fetchScore();
+    fetchGamification();
+    fetchDaily();
   }, []);
 
   const startLab = async () => {
@@ -84,37 +106,59 @@ export default function Dashboard() {
       </div>
 
       {/* Stats cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-        <div className="bg-cyber-card border border-cyber-border rounded-lg p-6 hover:border-neon-green/30 transition-all">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-gray-500 text-sm font-mono">active_labs</p>
-              <p className="text-4xl font-bold text-neon-green mt-1">{stats.activeLabs}</p>
-            </div>
-            <div className="text-4xl opacity-30">🖥️</div>
-          </div>
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
+        <div className="bg-cyber-card border border-cyber-border rounded-lg p-4 hover:border-neon-green/30 transition-all">
+          <p className="text-gray-500 text-xs font-mono">active_labs</p>
+          <p className="text-3xl font-bold text-neon-green mt-1">{stats.activeLabs}</p>
         </div>
-
-        <div className="bg-cyber-card border border-cyber-border rounded-lg p-6 hover:border-neon-cyan/30 transition-all">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-gray-500 text-sm font-mono">ctf_score</p>
-              <p className="text-4xl font-bold text-neon-cyan mt-1">{stats.ctfScore}</p>
-            </div>
-            <div className="text-4xl opacity-30">🏆</div>
-          </div>
+        <div className="bg-cyber-card border border-cyber-border rounded-lg p-4 hover:border-neon-cyan/30 transition-all">
+          <p className="text-gray-500 text-xs font-mono">ctf_score</p>
+          <p className="text-3xl font-bold text-neon-cyan mt-1">{stats.ctfScore}</p>
         </div>
-
-        <div className="bg-cyber-card border border-cyber-border rounded-lg p-6 hover:border-yellow-500/30 transition-all">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-gray-500 text-sm font-mono">challenges_solved</p>
-              <p className="text-4xl font-bold text-yellow-400 mt-1">{stats.challengesSolved}</p>
-            </div>
-            <div className="text-4xl opacity-30">🚩</div>
-          </div>
+        <div className="bg-cyber-card border border-cyber-border rounded-lg p-4 hover:border-yellow-500/30 transition-all">
+          <p className="text-gray-500 text-xs font-mono">solved</p>
+          <p className="text-3xl font-bold text-yellow-400 mt-1">{stats.challengesSolved}</p>
+        </div>
+        <div className="bg-cyber-card border border-cyber-border rounded-lg p-4 hover:border-purple-500/30 transition-all">
+          <p className="text-gray-500 text-xs font-mono">total_xp</p>
+          <p className="text-3xl font-bold text-purple-400 mt-1">{gamification?.xp ?? 0}</p>
+        </div>
+        <div className="bg-cyber-card border border-cyber-border rounded-lg p-4 hover:border-orange-500/30 transition-all">
+          <p className="text-gray-500 text-xs font-mono">rank</p>
+          <p className="text-lg font-bold text-orange-400 mt-1 truncate">{gamification?.rank ?? 'Script Kiddie'}</p>
+        </div>
+        <div className="bg-cyber-card border border-cyber-border rounded-lg p-4 hover:border-red-500/30 transition-all">
+          <p className="text-gray-500 text-xs font-mono">streak</p>
+          <p className="text-3xl font-bold text-red-400 mt-1">{gamification?.streak_days ?? 0}<span className="text-lg ml-1">d</span></p>
         </div>
       </div>
+
+      {/* Daily Challenge */}
+      {dailyChallenge && (
+        <div className="bg-gradient-to-r from-cyber-card to-purple-900/20 border border-purple-500/30 rounded-lg p-6 mb-8">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-lg font-semibold text-purple-300 flex items-center gap-2">
+              <span className="text-2xl">🎯</span> Challenge of the Day
+            </h2>
+            <span className="text-xs font-mono text-gray-500">{dailyChallenge.date}</span>
+          </div>
+          <h3 className="text-gray-200 font-bold text-lg">{dailyChallenge.title}</h3>
+          <p className="text-gray-400 text-sm mt-1 line-clamp-2">{dailyChallenge.description}</p>
+          <div className="flex items-center gap-3 mt-3">
+            <span className={`text-xs px-2 py-0.5 rounded border ${
+              dailyChallenge.difficulty === 'L1' ? 'text-green-400 border-green-500/30' :
+              dailyChallenge.difficulty === 'L2' ? 'text-yellow-400 border-yellow-500/30' :
+              'text-red-400 border-red-500/30'
+            }`}>{dailyChallenge.difficulty}</span>
+            <span className="text-xs text-neon-cyan font-mono">{dailyChallenge.points} pts</span>
+            <span className="text-xs text-gray-500">{dailyChallenge.category}</span>
+            {dailyChallenge.cve_id && <span className="text-xs text-red-400 font-mono">{dailyChallenge.cve_id}</span>}
+          </div>
+          <Link to="/ctf" className="inline-block mt-4 px-4 py-2 text-sm bg-purple-500/20 border border-purple-500/40 text-purple-300 rounded hover:bg-purple-500/30 transition-all">
+            Attempt Challenge →
+          </Link>
+        </div>
+      )}
 
       {/* Lab Controls + Quick Links */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
@@ -178,6 +222,20 @@ export default function Dashboard() {
             >
               <span className="text-neon-green group-hover:text-glow-green">🚩 CTF Challenges</span>
               <p className="text-xs text-gray-500 mt-1">Solve challenges, capture flags</p>
+            </Link>
+            <Link
+              to="/paths"
+              className="block p-3 bg-cyber-bg border border-cyber-border rounded hover:border-purple-500/30 hover:bg-purple-500/5 transition-all group"
+            >
+              <span className="text-purple-400">📚 Learning Paths</span>
+              <p className="text-xs text-gray-500 mt-1">Structured learning journeys</p>
+            </Link>
+            <Link
+              to="/profile"
+              className="block p-3 bg-cyber-bg border border-cyber-border rounded hover:border-orange-500/30 hover:bg-orange-500/5 transition-all group"
+            >
+              <span className="text-orange-400">👤 Your Profile</span>
+              <p className="text-xs text-gray-500 mt-1">XP, badges, skill radar</p>
             </Link>
             <Link
               to="/scoreboard"

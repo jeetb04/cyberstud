@@ -16,7 +16,9 @@ export default function Navbar() {
   const navLinks = [
     { to: '/dashboard', label: 'Dashboard', icon: '>' },
     { to: '/ctf', label: 'CTF', icon: '>' },
+    { to: '/paths', label: 'Paths', icon: '>' },
     { to: '/scoreboard', label: 'Scoreboard', icon: '>' },
+    { to: '/profile', label: 'Profile', icon: '>' },
   ];
 
   if (user?.is_admin) {

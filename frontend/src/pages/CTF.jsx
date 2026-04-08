@@ -18,6 +18,8 @@ export default function CTF() {
   const [solvedSet, setSolvedSet] = useState(new Set());
   const [filterCategory, setFilterCategory] = useState('all');
   const [filterDifficulty, setFilterDifficulty] = useState('all');
+  const [hints, setHints] = useState({});
+  const [hintLoading, setHintLoading] = useState({});
 
   useEffect(() => {
     fetchChallenges();
@@ -67,6 +69,21 @@ export default function CTF() {
       }));
     } finally {
       setSubmitting((prev) => ({ ...prev, [challengeId]: false }));
+    }
+  };
+
+  const requestHint = async (challengeId, level) => {
+    setHintLoading(prev => ({...prev, [`${challengeId}-${level}`]: true}));
+    try {
+      const res = await API.post('/hints/request', { challenge_id: challengeId, hint_level: level });
+      setHints(prev => ({
+        ...prev,
+        [challengeId]: [...(prev[challengeId] || []), { level, text: res.data.hint_text, cost: res.data.points_deducted }]
+      }));
+    } catch (err) {
+      // show error
+    } finally {
+      setHintLoading(prev => ({...prev, [`${challengeId}-${level}`]: false}));
     }
   };
 
@@ -184,9 +201,62 @@ export default function CTF() {
                 </div>
 
                 {/* Description */}
-                <p className="text-sm text-gray-400 mb-4 leading-relaxed">
+                <p className="text-sm text-gray-400 mb-3 leading-relaxed">
                   {challenge.description}
                 </p>
+
+                {/* MITRE/OWASP Tags */}
+                {(challenge.mitre_attack_id || challenge.owasp_category) && (
+                  <div className="flex flex-wrap gap-1.5 mb-3">
+                    {challenge.mitre_attack_id && (
+                      <span className="text-xs text-orange-400 bg-orange-500/10 px-2 py-0.5 rounded border border-orange-500/20 font-mono">
+                        {challenge.mitre_attack_id}
+                      </span>
+                    )}
+                    {challenge.owasp_category && (
+                      <span className="text-xs text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20 font-mono">
+                        {challenge.owasp_category}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Hints */}
+                {!solved && (
+                  <div className="mb-3">
+                    <p className="text-xs text-gray-500 font-mono mb-1.5">hints:</p>
+                    <div className="flex gap-2 mb-2">
+                      {[
+                        { level: 1, cost: 10 },
+                        { level: 2, cost: 25 },
+                        { level: 3, cost: 50 },
+                      ].map(({ level, cost }) => {
+                        const alreadyUnlocked = (hints[challenge.id] || []).some(h => h.level === level);
+                        return (
+                          <button
+                            key={level}
+                            onClick={() => requestHint(challenge.id, level)}
+                            disabled={alreadyUnlocked || hintLoading[`${challenge.id}-${level}`]}
+                            className={`px-2.5 py-1 text-xs rounded border transition-all ${
+                              alreadyUnlocked
+                                ? 'bg-neon-cyan/10 border-neon-cyan/30 text-neon-cyan cursor-default'
+                                : 'bg-yellow-500/10 border-yellow-500/30 text-yellow-400 hover:bg-yellow-500/20 disabled:opacity-50'
+                            }`}
+                          >
+                            {hintLoading[`${challenge.id}-${level}`] ? '...' : `L${level} (-${cost} XP)`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {(hints[challenge.id] || []).map((h, idx) => (
+                      <div key={idx} className="text-xs text-gray-300 bg-cyber-bg border border-cyber-border rounded p-2 mb-1">
+                        <span className="text-neon-cyan font-mono mr-1">L{h.level}:</span>
+                        {h.text}
+                        <span className="text-gray-600 ml-1">(-{h.cost} XP)</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {/* Result message */}
                 {result && (
@@ -198,6 +268,15 @@ export default function CTF() {
                     }`}
                   >
                     {result.message}
+                    {result.correct && result.badges_earned && result.badges_earned.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {result.badges_earned.map((badge, idx) => (
+                          <span key={idx} className="inline-flex items-center gap-1 text-xs bg-yellow-500/10 text-yellow-400 px-2 py-0.5 rounded border border-yellow-500/30">
+                            {badge.icon || '🏆'} {badge.name || badge}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 

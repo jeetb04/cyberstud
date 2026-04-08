@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.models import CTFChallenge, CTFSubmission, User
 from app.routes.auth import get_current_user
+from app.routes.gamification import award_xp, update_streak, update_skill, check_and_award_badges
 
 router = APIRouter(prefix="/ctf", tags=["ctf"])
 
@@ -26,6 +27,9 @@ class ChallengeListItem(BaseModel):
     category: str
     is_ai_generated: bool
     created_at: datetime
+    mitre_attack_id: str | None = None
+    owasp_category: str | None = None
+    tags: str | None = None
 
     class Config:
         from_attributes = True
@@ -40,6 +44,9 @@ class SubmitFlagResponse(BaseModel):
     correct: bool
     message: str
     points_awarded: int
+    badges_earned: list[str] = []
+    new_xp: int = 0
+    new_rank: str = ""
 
 
 class ScoreboardEntry(BaseModel):
@@ -115,10 +122,22 @@ def submit_flag(
         )
     elif is_correct:
         points_awarded = challenge.points
+
+        # Award XP, update streak, track skill
+        award_xp(db, current_user, points_awarded)
+        update_streak(db, current_user)
+        update_skill(db, current_user, challenge.category, points_awarded)
+
+        # Check and award badges
+        new_badges = check_and_award_badges(db, current_user)
+
         return SubmitFlagResponse(
             correct=True,
             message=f"Correct! You earned {points_awarded} points.",
             points_awarded=points_awarded,
+            badges_earned=new_badges,
+            new_xp=current_user.xp,
+            new_rank=current_user.rank,
         )
     else:
         return SubmitFlagResponse(
