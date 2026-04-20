@@ -1,0 +1,11 @@
+# Install with: crontab /opt/cybershishya/deploy/crontab.prod
+# View installed: crontab -l
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Nightly Postgres backup at 03:15 UTC
+15 3 * * * cd /opt/cybershishya && docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml --env-file .env.production exec -T backup /usr/local/bin/backup.sh >> /var/log/cybershishya-backup.log 2>&1
+
+# Weekly: prune dangling docker images + unused lab containers labelled cyberrange=true that are >24h old
+30 4 * * 0 docker system prune -af --filter "until=168h" >> /var/log/cybershishya-prune.log 2>&1
+35 4 * * 0 docker ps -a --filter "label=cyberrange=true" --filter "status=exited" --format '{{.ID}}' | xargs -r docker rm >> /var/log/cybershishya-prune.log 2>&1

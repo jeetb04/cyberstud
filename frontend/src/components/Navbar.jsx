@@ -15,7 +15,9 @@ export default function Navbar() {
 
   const navLinks = [
     { to: '/dashboard', label: 'Dashboard', icon: '>' },
+    { to: '/assistant', label: 'AI Assistant', icon: '~' },
     { to: '/ctf', label: 'CTF', icon: '>' },
+    { to: '/ctf-designer', label: 'CTF Designer', icon: '+' },
     { to: '/paths', label: 'Paths', icon: '>' },
     { to: '/scoreboard', label: 'Scoreboard', icon: '>' },
     { to: '/profile', label: 'Profile', icon: '>' },

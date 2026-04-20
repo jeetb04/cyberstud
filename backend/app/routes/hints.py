@@ -1,9 +1,11 @@
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 from app.database import get_db
 from app.models.models import ChallengeHint, CTFChallenge, HintRequest, User
@@ -11,6 +13,7 @@ from app.routes.auth import get_current_user
 from app.services.ai.groq_provider import GroqProvider
 
 router = APIRouter(prefix="/hints", tags=["hints"])
+limiter = Limiter(key_func=get_remote_address)
 
 _groq = GroqProvider()
 
@@ -91,8 +94,10 @@ def _generate_hint(challenge: CTFChallenge, hint_level: int) -> str:
 # ── Routes ──────────────────────────────────────────────────────────────────
 
 @router.post("/request", response_model=HintResponse)
+@limiter.limit("10/minute")
 def request_hint(
     body: HintRequestBody,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):

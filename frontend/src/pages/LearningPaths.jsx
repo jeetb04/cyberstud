@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../App';
 import API from '../api/axios';
 
@@ -203,7 +204,7 @@ export default function LearningPaths() {
                     <span>{path.estimated_hours}h estimated</span>
                   </div>
 
-                  {/* Progress bar or Start button */}
+                  {/* Progress bar / Continue / Completed / Start button */}
                   <div className="mt-4">
                     {userProgress ? (
                       <div>
@@ -211,12 +212,32 @@ export default function LearningPaths() {
                           <span>{userProgress.solved_count}/{userProgress.total_challenges} completed</span>
                           <span>{progressPct}%</span>
                         </div>
-                        <div className="w-full bg-gray-800 rounded-full h-2">
+                        <div className="w-full bg-gray-800 rounded-full h-2 mb-3">
                           <div
                             className="bg-neon-green h-2 rounded-full transition-all duration-500"
                             style={{ width: `${progressPct}%` }}
                           />
                         </div>
+                        {userProgress.completed_at ? (
+                          <div className="bg-yellow-500/10 border border-yellow-400/40 text-yellow-300 rounded px-3 py-2 text-xs font-bold flex items-center justify-center gap-2">
+                            <span className="text-base">🏆</span>
+                            Completed {new Date(userProgress.completed_at).toLocaleDateString()}
+                          </div>
+                        ) : (() => {
+                          // Find the next unsolved challenge in the loaded detail
+                          const nextCh = detail?.challenges?.find(c => !c.solved);
+                          const nextId = nextCh?.id ?? detail?.challenges?.find(c => c.order === userProgress.current_challenge_order)?.id;
+                          if (!nextId) return null;
+                          return (
+                            <Link
+                              to={`/ctf?fromPath=${path.id}&challengeId=${nextId}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="block w-full text-center bg-neon-green/10 border border-neon-green text-neon-green rounded px-4 py-2 text-sm font-bold hover:bg-neon-green/20 transition-colors"
+                            >
+                              Continue → Step {userProgress.current_challenge_order}/{userProgress.total_challenges}
+                            </Link>
+                          );
+                        })()}
                       </div>
                     ) : (
                       <button
@@ -277,6 +298,12 @@ export default function LearningPaths() {
                             {startingPath === path.id ? 'Starting...' : 'Start Path'}
                           </button>
                         )}
+                        <Link
+                          to={`/ctf-designer?pathId=${path.id}`}
+                          className="mt-2 block w-full text-center bg-neon-cyan/10 border border-neon-cyan/30 text-neon-cyan rounded px-4 py-2 text-sm font-bold hover:bg-neon-cyan/20 transition-colors"
+                        >
+                          + Generate Challenge for this Path
+                        </Link>
                       </div>
                     ) : (
                       <div className="text-gray-500 text-sm">Could not load path details.</div>

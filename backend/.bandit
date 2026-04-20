@@ -1,0 +1,9 @@
+[bandit]
+# Bandit static security scanner config.
+# Skip the labs/ tree which is intentionally vulnerable training material.
+exclude_dirs = ["tests", "../labs", "alembic"]
+# Skip nuisance rules that fire heavily on FastAPI patterns:
+#   B104: hardcoded_bind_all_interfaces — FastAPI is meant to bind 0.0.0.0
+#   B311: random — many places use it for non-crypto sampling
+#   B603/B607: subprocess — labs spawn is intentional
+skips = ["B104", "B311", "B603", "B607"]

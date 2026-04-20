@@ -1,0 +1,6 @@
+-r requirements.txt
+pytest>=7,<9
+pytest-cov
+# Security tooling
+pip-audit>=2.7
+bandit[toml]>=1.7

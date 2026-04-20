@@ -1,6 +1,22 @@
 version: "3.8"
 
 services:
+  postgres:
+    image: postgres:16
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-cybershishya}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-cybershishya}
+      - POSTGRES_DB=${POSTGRES_DB:-cybershishya}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cybershishya}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   backend:
     build: ./backend
     ports:
@@ -11,13 +27,26 @@ services:
     environment:
       - JWT_SECRET=${JWT_SECRET:-cybershishya-range-secret-2024}
       - DATABASE_DIR=/data
+      - DATABASE_URL=${DATABASE_URL:-postgresql+psycopg2://cybershishya:cybershishya@postgres:5432/cybershishya}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GROQ_API_KEY=${GROQ_API_KEY:-}
       - MISTRAL_API_KEY=${MISTRAL_API_KEY:-}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3000}
+      - RATE_LIMIT_PER_MINUTE=${RATE_LIMIT_PER_MINUTE:-60}
+      - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-}
+      - CS_COUNCIL_INTERVAL_HOURS=${CS_COUNCIL_INTERVAL_HOURS:-24}
+      - CS_COUNCIL_DRAFTS_PER_RUN=${CS_COUNCIL_DRAFTS_PER_RUN:-3}
+      - CS_QUARANTINE_THRESHOLD=${CS_QUARANTINE_THRESHOLD:-3}
+      - CS_DYNAMIC_VERIFY=${CS_DYNAMIC_VERIFY:-0}
     depends_on:
-      - vuln-lab-build
+      postgres:
+        condition: service_healthy
+      vuln-lab-build:
+        condition: service_started
+      llm-lab-build:
+        condition: service_started
 
   frontend:
     build: ./frontend
@@ -30,7 +59,13 @@ services:
     build: ./labs/vuln_app
     image: vuln-lab:latest
     # This service builds the image; the backend creates instances on demand
-    command: ["echo", "Image built successfully"]
+    command: ["echo", "vuln-lab image built successfully"]
+
+  llm-lab-build:
+    build: ./labs/llm_lab
+    image: llm-lab:latest
+    command: ["echo", "llm-lab image built successfully"]
 
 volumes:
   db-data:
+  pg-data:

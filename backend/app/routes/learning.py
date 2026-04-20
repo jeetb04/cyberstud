@@ -1,10 +1,12 @@
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 from app.database import get_db
 from app.models.models import (
@@ -16,8 +18,10 @@ from app.models.models import (
     UserPathProgress,
 )
 from app.routes.auth import get_current_user
+from app.services.solves import get_solved_challenge_ids
 
 router = APIRouter(prefix="/learning", tags=["learning"])
+limiter = Limiter(key_func=get_remote_address)
 
 
 # ── Schemas ──────────────────────────────────────────────────────────────────
@@ -83,6 +87,31 @@ class UserProgressResponse(BaseModel):
     recommended_challenges: List[AdaptiveChallengeResponse]
     paths_in_progress: int
     paths_completed: int
+
+
+class NextChallengeResponse(BaseModel):
+    challenge_id: int
+    order: int
+    total: int
+    title: str
+    difficulty: str
+    points: int
+    category: str
+
+
+class MyPathsEntry(BaseModel):
+    path_id: int
+    path_name: str
+    icon: Optional[str] = None
+    category: str
+    difficulty: str
+    solved_count: int
+    total_challenges: int
+    current_challenge_id: Optional[int] = None
+    current_challenge_title: Optional[str] = None
+    current_challenge_order: int
+    completed_at: Optional[str] = None
+    started_at: Optional[str] = None
 
 
 # ── Seed Data ────────────────────────────────────────────────────────────────
@@ -154,25 +183,25 @@ SEED_PATHS = [
         challenge_count=0,
         is_active=True,
     ),
+    LearningPathResponse(
+        id=7,
+        name="AI Security & LLM Exploitation",
+        description="Prompt injection, jailbreak chains, indirect injection, agent hijacking, and the OWASP LLM Top 10. The hottest 2026 cybersecurity specialization.",
+        difficulty="intermediate",
+        category="ai-security",
+        estimated_hours=12,
+        icon="brain",
+        challenge_count=0,
+        is_active=True,
+    ),
 ]
 
-SKILL_CATEGORIES = ["web", "pwn", "crypto", "forensics", "network", "recon", "misc"]
+SKILL_CATEGORIES = ["web", "pwn", "crypto", "forensics", "network", "recon", "misc", "ai-security"]
 
 DIFFICULTY_LABELS = {"L1": "Beginner friendly", "L2": "Intermediate", "L3": "Advanced"}
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
-
-
-def _get_solved_challenge_ids(db: Session, user_id: int) -> set:
-    """Return the set of challenge IDs the user has solved correctly."""
-    rows = (
-        db.query(CTFSubmission.challenge_id)
-        .filter(CTFSubmission.user_id == user_id, CTFSubmission.is_correct == True)
-        .distinct()
-        .all()
-    )
-    return {r[0] for r in rows}
 
 
 def _get_adaptive_recommendations(
@@ -310,7 +339,7 @@ def get_learning_path(
         .all()
     )
 
-    solved_ids = _get_solved_challenge_ids(db, current_user.id)
+    solved_ids = get_solved_challenge_ids(db, current_user.id)
 
     challenges = []
     for lpc, ch in path_challenges:
@@ -339,10 +368,13 @@ def get_learning_path(
 
     user_progress = None
     if progress:
+        solved_count = sum(1 for c in challenges if c["solved"])
         user_progress = {
             "started_at": progress.started_at.isoformat() if progress.started_at else None,
             "completed_at": progress.completed_at.isoformat() if progress.completed_at else None,
             "current_challenge_order": progress.current_challenge_order,
+            "solved_count": solved_count,
+            "total_challenges": len(challenges),
         }
 
     return PathDetailResponse(
@@ -359,8 +391,10 @@ def get_learning_path(
 
 
 @router.post("/paths/{path_id}/start")
+@limiter.limit("10/minute")
 def start_learning_path(
     path_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -393,6 +427,137 @@ def start_learning_path(
     return {"message": "Successfully enrolled in learning path", "path_id": path_id}
 
 
+@router.get(
+    "/paths/{path_id}/next-challenge",
+    response_model=NextChallengeResponse,
+)
+def get_next_challenge_in_path(
+    path_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return the next challenge a learner should attempt for an enrolled path.
+
+    "Next" = the first step whose challenge is not yet solved by this user.
+    Falls back to `current_challenge_order` for the legacy case where the
+    pointer was advanced past a step the user later un-solved (which never
+    happens in the current schema but defensive).
+    410 GONE if the path is already completed.
+    404 if the path doesn't exist or the user isn't enrolled.
+    """
+    progress = (
+        db.query(UserPathProgress)
+        .filter(
+            UserPathProgress.user_id == current_user.id,
+            UserPathProgress.path_id == path_id,
+        )
+        .first()
+    )
+    if not progress:
+        raise HTTPException(status_code=404, detail="Not enrolled in this path")
+    if progress.completed_at is not None:
+        raise HTTPException(status_code=410, detail="Path already completed")
+
+    path_challenges = (
+        db.query(LearningPathChallenge, CTFChallenge)
+        .join(CTFChallenge, LearningPathChallenge.challenge_id == CTFChallenge.id)
+        .filter(LearningPathChallenge.path_id == path_id)
+        .order_by(LearningPathChallenge.order)
+        .all()
+    )
+    if not path_challenges:
+        raise HTTPException(status_code=404, detail="Path has no challenges")
+
+    solved_ids = get_solved_challenge_ids(db, current_user.id)
+
+    # Prefer the first unsolved step; fall back to current_challenge_order.
+    chosen = None
+    for lpc, ch in path_challenges:
+        if ch.id not in solved_ids:
+            chosen = (lpc, ch)
+            break
+    if chosen is None:
+        # Edge: pointer says incomplete but every challenge is solved.
+        # Use last step as the answer; the next solve will trigger completion.
+        lpc, ch = path_challenges[-1]
+        chosen = (lpc, ch)
+
+    lpc, ch = chosen
+    return NextChallengeResponse(
+        challenge_id=ch.id,
+        order=lpc.order,
+        total=len(path_challenges),
+        title=ch.title,
+        difficulty=ch.difficulty,
+        points=ch.points,
+        category=ch.category,
+    )
+
+
+@router.get("/my-paths", response_model=List[MyPathsEntry])
+def list_my_paths(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return all paths the user is enrolled in, with current progress and a
+    pointer to the next challenge for the Dashboard "Continue Learning" UI.
+    Includes both in-progress and completed paths; clients filter as needed.
+    """
+    progress_rows = (
+        db.query(UserPathProgress, LearningPath)
+        .join(LearningPath, UserPathProgress.path_id == LearningPath.id)
+        .filter(UserPathProgress.user_id == current_user.id)
+        .order_by(
+            UserPathProgress.completed_at.is_(None).desc(),  # in-progress first
+            UserPathProgress.started_at.desc(),
+        )
+        .all()
+    )
+    if not progress_rows:
+        return []
+
+    solved_ids = get_solved_challenge_ids(db, current_user.id)
+
+    result: List[MyPathsEntry] = []
+    for progress, path in progress_rows:
+        lpcs = (
+            db.query(LearningPathChallenge, CTFChallenge)
+            .join(CTFChallenge, LearningPathChallenge.challenge_id == CTFChallenge.id)
+            .filter(LearningPathChallenge.path_id == path.id)
+            .order_by(LearningPathChallenge.order)
+            .all()
+        )
+        total = len(lpcs)
+        solved_count = sum(1 for _lpc, ch in lpcs if ch.id in solved_ids)
+
+        # Find next unsolved (or None if all solved)
+        next_id: Optional[int] = None
+        next_title: Optional[str] = None
+        for _lpc, ch in lpcs:
+            if ch.id not in solved_ids:
+                next_id = ch.id
+                next_title = ch.title
+                break
+
+        result.append(
+            MyPathsEntry(
+                path_id=path.id,
+                path_name=path.name,
+                icon=path.icon,
+                category=path.category,
+                difficulty=path.difficulty,
+                solved_count=solved_count,
+                total_challenges=total,
+                current_challenge_id=next_id,
+                current_challenge_title=next_title,
+                current_challenge_order=progress.current_challenge_order or 1,
+                completed_at=progress.completed_at.isoformat() if progress.completed_at else None,
+                started_at=progress.started_at.isoformat() if progress.started_at else None,
+            )
+        )
+    return result
+
+
 @router.get("/progress", response_model=UserProgressResponse)
 def get_user_progress(
     db: Session = Depends(get_db),
@@ -400,7 +565,7 @@ def get_user_progress(
 ):
     """Comprehensive user progress with skill radar and adaptive recommendations."""
 
-    solved_ids = _get_solved_challenge_ids(db, current_user.id)
+    solved_ids = get_solved_challenge_ids(db, current_user.id)
     total_challenges = db.query(func.count(CTFChallenge.id)).scalar()
 
     # Build skill radar

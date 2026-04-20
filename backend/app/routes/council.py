@@ -12,6 +12,8 @@ from app.models.models import CTFChallenge
 from app.routes.auth import get_current_user
 from app.models.models import User
 from app.services.ai.council import AICouncil
+from app.services.verification.solver import verify_challenge
+from app.services.audit import log_event
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/council", tags=["ai-council"])
@@ -35,6 +37,9 @@ class CouncilChallengeResponse(BaseModel):
     points: int
     category: str
     approved: bool
+    verified: bool = False
+    verification_reasons: list[str] = []
+    state: str = "draft"
     governance_reason: str
     evaluation_notes: list[str] = []
     pipeline: dict = {}
@@ -71,8 +76,14 @@ def generate_challenge(
 
     result = _council.generate_ctf_challenge(topic=req.topic)
 
+    # Solve-verification gate — no generated content ships without passing.
+    verification = verify_challenge(result)
+    result["verified"] = verification.verified
+    result["verification_log"] = verification.to_log()
+
     saved_id = None
-    if result.get("approved") and req.save:
+    state = "draft"
+    if result.get("approved") and verification.verified and req.save:
         challenge = CTFChallenge(
             title=result.get("title", "Untitled"),
             description=result.get("description", ""),
@@ -81,6 +92,11 @@ def generate_challenge(
             points=result.get("points", 100),
             category=result.get("category", "misc"),
             is_ai_generated=True,
+            generated_by="council",
+            state="draft",  # human curator promotes to published
+            verified=True,
+            verification_log=result.get("verification_log"),
+            quality_score=result.get("quality_score"),
         )
         # Set optional fields if they exist on the model
         for field in ("designed_by", "approved_by", "mitre_attack_id", "owasp_category", "tags"):
@@ -91,6 +107,15 @@ def generate_challenge(
         db.commit()
         db.refresh(challenge)
         saved_id = challenge.id
+        state = "draft"
+
+    log_event(
+        "council_generate_challenge",
+        user_id=current_user.id,
+        username=current_user.username,
+        detail=f"approved={result.get('approved')} verified={verification.verified} saved_id={saved_id}",
+        success=bool(result.get("approved") and verification.verified),
+    )
 
     return CouncilChallengeResponse(
         title=result.get("title", ""),
@@ -100,6 +125,9 @@ def generate_challenge(
         points=result.get("points", 100),
         category=result.get("category", "misc"),
         approved=result.get("approved", False),
+        verified=verification.verified,
+        verification_reasons=verification.reasons,
+        state=state,
         governance_reason=result.get("governance_reason", ""),
         evaluation_notes=result.get("evaluation_notes", []),
         pipeline=result.get("pipeline", {}),

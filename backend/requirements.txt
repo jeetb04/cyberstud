@@ -7,3 +7,8 @@ python-multipart
 docker
 httpx
 pydantic
+slowapi
+psycopg2-binary
+alembic
+apscheduler
+sentry-sdk[fastapi]>=1.40.0

@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../App';
 import API from '../api/axios';
 
@@ -10,6 +11,10 @@ const difficultyConfig = {
 
 export default function CTF() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const fromPathId = searchParams.get('fromPath');
+  const targetChallengeId = searchParams.get('challengeId');
+
   const [challenges, setChallenges] = useState([]);
   const [loading, setLoading] = useState(true);
   const [flags, setFlags] = useState({});
@@ -21,9 +26,57 @@ export default function CTF() {
   const [hints, setHints] = useState({});
   const [hintLoading, setHintLoading] = useState({});
 
+  // Path-context banner state (only set when arriving from /paths via Continue button)
+  const [pathContext, setPathContext] = useState(null);
+  // Completion toast (set when a submit response includes paths_completed)
+  const [completionToast, setCompletionToast] = useState(null);
+
+  const targetCardRef = useRef(null);
+
   useEffect(() => {
     fetchChallenges();
   }, []);
+
+  // Fetch path context once on mount if URL says we came from a learning path
+  useEffect(() => {
+    if (!fromPathId) {
+      setPathContext(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await API.get(`/learning/paths/${fromPathId}`);
+        if (cancelled) return;
+        const idx = (res.data.challenges || []).findIndex(
+          (c) => String(c.id) === String(targetChallengeId)
+        );
+        setPathContext({
+          pathId: res.data.id,
+          pathName: res.data.name,
+          step: idx >= 0 ? idx + 1 : null,
+          total: (res.data.challenges || []).length,
+          targetId: Number(targetChallengeId),
+        });
+      } catch {
+        // no banner if path lookup fails
+        setPathContext(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [fromPathId, targetChallengeId]);
+
+  // Once both challenges loaded AND target known, scroll into view
+  useEffect(() => {
+    if (!pathContext?.targetId || !challenges.length) return;
+    // wait one frame for the DOM to render
+    const t = setTimeout(() => {
+      targetCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 50);
+    return () => clearTimeout(t);
+  }, [pathContext, challenges]);
 
   const fetchChallenges = async () => {
     setLoading(true);
@@ -57,6 +110,18 @@ export default function CTF() {
       if (res.data.correct) {
         setSolvedSet((prev) => new Set([...prev, challengeId]));
         setFlags((prev) => ({ ...prev, [challengeId]: '' }));
+        // Surface path completion / advancement
+        if (
+          (res.data.paths_completed && res.data.paths_completed.length) ||
+          (res.data.paths_advanced && res.data.paths_advanced.length)
+        ) {
+          setCompletionToast({
+            paths_completed: res.data.paths_completed || [],
+            paths_advanced: res.data.paths_advanced || [],
+            bonus_xp: res.data.bonus_xp || 0,
+            badges_earned: res.data.badges_earned || [],
+          });
+        }
       }
     } catch (err) {
       setResults((prev) => ({
@@ -119,6 +184,74 @@ export default function CTF() {
         <p className="text-gray-500 mt-1 font-mono text-sm">// Capture The Flag :: Prove Your Skills</p>
       </div>
 
+      {/* Path-context banner — shows when arriving from /paths via Continue */}
+      {pathContext && (
+        <div className="sticky top-0 z-10 mb-4 p-3 bg-purple-500/15 border border-purple-400/40 rounded-lg backdrop-blur">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="text-sm text-purple-200 font-mono">
+              📚 Part of path: <span className="font-bold text-purple-100">{pathContext.pathName}</span>
+              {pathContext.step && (
+                <span className="ml-2 text-purple-300">— Step {pathContext.step} of {pathContext.total}</span>
+              )}
+            </div>
+            <Link
+              to="/paths"
+              className="text-xs text-purple-300 hover:text-purple-100 underline font-mono"
+            >
+              ← Back to learning paths
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Path-completion toast — appears after a successful submit advances/completes a path */}
+      {completionToast && (
+        <div className="mb-6 p-4 bg-gradient-to-r from-yellow-500/15 to-purple-500/15 border border-yellow-400/40 rounded-lg flex items-start justify-between gap-4">
+          <div className="flex-1">
+            {completionToast.paths_completed.length > 0 && (
+              <div className="text-yellow-200 font-bold text-lg flex items-center gap-2">
+                <span className="text-2xl">🏆</span>
+                Path completed: {completionToast.paths_completed.join(', ')}
+              </div>
+            )}
+            {completionToast.paths_advanced.length > 0 && completionToast.paths_completed.length === 0 && (
+              <div className="text-purple-200 font-bold flex items-center gap-2">
+                <span className="text-xl">📈</span>
+                Advanced: {completionToast.paths_advanced.join(', ')}
+              </div>
+            )}
+            <div className="text-sm text-gray-300 mt-1">
+              {completionToast.bonus_xp > 0 && (
+                <span className="text-neon-cyan font-mono">+{completionToast.bonus_xp} bonus XP</span>
+              )}
+              {completionToast.badges_earned.length > 0 && (
+                <span className="ml-3">
+                  Badges: <span className="text-yellow-300">{completionToast.badges_earned.join(', ')}</span>
+                </span>
+              )}
+            </div>
+          </div>
+          <button
+            onClick={() => setCompletionToast(null)}
+            className="text-gray-400 hover:text-gray-200 text-lg leading-none"
+            aria-label="Dismiss"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* CTF Designer Banner */}
+      <Link
+        to="/ctf-designer"
+        className="block mb-6 p-3 bg-neon-cyan/5 border border-neon-cyan/20 rounded-lg hover:bg-neon-cyan/10 transition-all group"
+      >
+        <span className="text-neon-cyan font-mono text-sm">
+          <span className="text-neon-cyan/50 mr-1">+</span>
+          Want a personalized challenge? Try the <span className="font-bold group-hover:underline">AI CTF Designer</span> — pick a category and security level, and the AI Council builds it for you.
+        </span>
+      </Link>
+
       {/* Filters */}
       <div className="flex flex-wrap gap-3 mb-6">
         <div>
@@ -166,12 +299,18 @@ export default function CTF() {
             const diff = difficultyConfig[challenge.difficulty] || difficultyConfig.L1;
             const solved = solvedSet.has(challenge.id);
             const result = results[challenge.id];
+            const isPathTarget = pathContext?.targetId === challenge.id;
 
             return (
               <div
                 key={challenge.id}
+                ref={isPathTarget ? targetCardRef : undefined}
                 className={`bg-cyber-card border rounded-lg p-6 transition-all hover:shadow-lg ${
-                  solved ? 'border-neon-green/40 bg-neon-green/5' : 'border-cyber-border hover:border-gray-700'
+                  solved
+                    ? 'border-neon-green/40 bg-neon-green/5'
+                    : isPathTarget
+                    ? 'border-purple-400 ring-2 ring-purple-400/40 shadow-lg shadow-purple-500/20'
+                    : 'border-cyber-border hover:border-gray-700'
                 }`}
               >
                 {/* Header */}

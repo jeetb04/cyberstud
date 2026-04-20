@@ -5,6 +5,7 @@ from app.services.ai.openai_provider import OpenAIProvider
 from app.services.ai.gemini_provider import GeminiProvider
 from app.services.ai.groq_provider import GroqProvider
 from app.services.ai.mistral_provider import MistralProvider
+from app.services.ai.claude_provider import ClaudeProvider
 from app.services.governance import GovernanceLayer
 
 logger = logging.getLogger(__name__)
@@ -13,6 +14,67 @@ logger = logging.getLogger(__name__)
 # Difficulty / points mapping
 # ---------------------------------------------------------------------------
 DIFFICULTY_POINTS = {"L1": 100, "L2": 200, "L3": 300}
+
+# ---------------------------------------------------------------------------
+# Security Level System — describes how hardened the target environment is
+# ---------------------------------------------------------------------------
+SECURITY_LEVEL_PROMPTS = {
+    1: (
+        "Security Level 1 (Unprotected): The target has NO defenses whatsoever. "
+        "No input validation, no WAF, no security headers, no sanitization. "
+        "The vulnerability is directly exploitable with a basic, textbook payload. "
+        "Suitable for learners encountering this attack class for the first time. "
+        "The 'defenses' field should be an empty list []."
+    ),
+    2: (
+        "Security Level 2 (Basic Defenses): The target has SIMPLE defenses that "
+        "the learner must bypass. Examples: keyword blacklist filtering (e.g., "
+        "blocking 'SELECT' but not 'SeLeCt'), basic input length limits, simple "
+        "regex sanitization that can be evaded with encoding or case variation. "
+        "The bypass should require exactly ONE creative step. "
+        "List the specific defenses in the 'defenses' field."
+    ),
+    3: (
+        "Security Level 3 (Hardened): The target has INDUSTRY-STANDARD defenses "
+        "with a specific, realistic weakness the learner must discover. Examples: "
+        "a WAF with one bypass technique (e.g., double-URL encoding), CSP with "
+        "unsafe-inline, parameterized queries with one string concatenation point, "
+        "CSRF tokens with a predictable pattern. The learner must identify and "
+        "exploit the specific gap in an otherwise solid defense. "
+        "List all defenses (both working and bypassable) in the 'defenses' field."
+    ),
+    4: (
+        "Security Level 4 (Fortified): The target has MULTIPLE overlapping defense "
+        "layers. The learner must chain 2-3 distinct techniques to achieve exploitation. "
+        "Examples: WAF bypass + CSRF token extraction via XSS + privilege escalation, "
+        "CSP bypass via JSONP endpoint + DOM clobbering, blind SQL injection through "
+        "a secondary logging channel behind rate limiting. Requires systematic, "
+        "methodical approach and documentation of the full exploit chain. "
+        "List ALL defense layers in the 'defenses' field."
+    ),
+    5: (
+        "Security Level 5 (Red Team): The target has PRODUCTION-GRADE, defense-in-depth "
+        "security. The learner must perform reconnaissance, enumerate services, identify "
+        "an exploit chain of 3+ steps potentially involving lateral movement, privilege "
+        "escalation, or data exfiltration across services. The challenge should simulate "
+        "a realistic red team engagement scenario. Include realistic services, network "
+        "segmentation, logging/monitoring that must be evaded, and multi-stage objectives. "
+        "List the FULL defense stack in the 'defenses' field."
+    ),
+}
+
+SECURITY_LEVEL_NAMES = {
+    1: "Unprotected",
+    2: "Basic Defenses",
+    3: "Hardened",
+    4: "Fortified",
+    5: "Red Team",
+}
+
+# Auto-derive difficulty from security level when not specified
+SECURITY_LEVEL_DEFAULT_DIFFICULTY = {
+    1: "L1", 2: "L1", 3: "L2", 4: "L3", 5: "L3",
+}
 
 # ---------------------------------------------------------------------------
 # AI COUNCIL ROLE ASSIGNMENTS
@@ -46,27 +108,82 @@ class CTFDesignerAI:
 
     GPT-4o excels at structured output and detailed scenario writing,
     making it ideal for designing realistic CTF challenges.
+    Falls back to Claude if OpenAI is unavailable.
     """
 
     def __init__(self):
-        self.provider = OpenAIProvider()
+        self.primary = OpenAIProvider()
+        self.fallback = ClaudeProvider()
 
-    def design(self, topic: str | None = None) -> dict:
-        challenge = self.provider.generate_challenge(
-            f"Design a CTF challenge about: {topic}"
-            if topic
-            else "Design a creative and educational CTF challenge."
-        )
+    @property
+    def provider(self):
+        """Return the active provider (primary or fallback)."""
+        if self.primary.is_available:
+            return self.primary
+        return self.fallback
+
+    def design(
+        self,
+        topic: str | None = None,
+        security_level: int = 1,
+        difficulty: str | None = None,
+        category: str | None = None,
+    ) -> dict:
+        # Clamp security level
+        security_level = max(1, min(5, security_level))
+
+        # Auto-derive difficulty from security level when not specified
+        if not difficulty:
+            difficulty = SECURITY_LEVEL_DEFAULT_DIFFICULTY[security_level]
+
+        # Build a rich, security-level-aware prompt
+        sl_instructions = SECURITY_LEVEL_PROMPTS[security_level]
+        sl_name = SECURITY_LEVEL_NAMES[security_level]
+
+        parts = [
+            "Design a CTF challenge with the following requirements:",
+            f"- Category: {category}" if category else "",
+            f"- Topic focus: {topic}" if topic else "",
+            f"- Difficulty: {difficulty}",
+            f"- Security Level: {security_level} ({sl_name})",
+            "",
+            sl_instructions,
+            "",
+            "IMPORTANT: Your JSON response MUST include these fields:",
+            '  "title", "description", "difficulty", "flag", "points", "category",',
+            '  "security_level" (integer 1-5),',
+            '  "defenses" (list of strings describing each defense the target has),',
+            '  "mitre_attack_id" (if applicable, e.g. "T1190"),',
+            '  "owasp_category" (if applicable, e.g. "A03:2021 Injection")',
+            "",
+            "The description MUST explain the scenario, what defenses are in place "
+            "(matching the security level), and what the learner needs to accomplish. "
+            "The flag MUST be in FLAG{...} format.",
+        ]
+        prompt = "\n".join(p for p in parts if p is not None)
+
+        # Try primary (OpenAI), then fallback (Claude)
+        if self.primary.is_available:
+            challenge = self.primary.generate_challenge(prompt)
+            designer = "OpenAI GPT-4o"
+        elif self.fallback.is_available:
+            challenge = self.fallback.generate_challenge(prompt)
+            designer = "Anthropic Claude"
+        else:
+            challenge = self.primary.generate_challenge(prompt)  # will return mock
+            designer = "Mock (no API keys)"
 
         # Ensure consistent structure
         challenge.setdefault("title", "Untitled Challenge")
         challenge.setdefault("description", "A cybersecurity challenge.")
-        challenge.setdefault("difficulty", "L1")
+        challenge.setdefault("difficulty", difficulty)
         challenge.setdefault("flag", "FLAG{default_flag}")
-        challenge.setdefault("points", 100)
-        challenge.setdefault("category", "misc")
+        challenge.setdefault("points", DIFFICULTY_POINTS.get(difficulty, 100))
+        challenge.setdefault("category", category or "misc")
+        challenge.setdefault("security_level", security_level)
+        challenge.setdefault("defenses", [])
 
-        challenge["designed_by"] = "OpenAI GPT-4o"
+        challenge["designed_by"] = designer
         return challenge
 
 
@@ -139,7 +256,7 @@ class EvaluatorAI:
             notes.append("Fixed flag format to FLAG{...}.")
 
         # Category validation
-        valid_categories = ["web", "pwn", "crypto", "forensics", "misc", "network", "recon"]
+        valid_categories = ["web", "pwn", "crypto", "forensics", "misc", "network", "recon", "ai-security"]
         if challenge.get("category") not in valid_categories:
             old_cat = challenge.get("category")
             challenge["category"] = "misc"
@@ -148,6 +265,23 @@ class EvaluatorAI:
         # Description quality
         if len(challenge.get("description", "")) < 50:
             notes.append("Warning: description is very short.")
+
+        # Security level coherence check
+        sl = challenge.get("security_level")
+        if sl and int(sl) >= 3:
+            defense_keywords = [
+                "waf", "csp", "filter", "sanitiz", "firewall", "rate limit",
+                "token", "csrf", "encoding", "validation", "whitelist", "blacklist",
+                "parameteriz", "prepared statement", "escap", "header", "cors",
+            ]
+            desc_lower = challenge.get("description", "").lower()
+            has_defense_mention = any(kw in desc_lower for kw in defense_keywords)
+            defenses_list = challenge.get("defenses", [])
+            if not has_defense_mention and not defenses_list:
+                notes.append(
+                    f"Warning: security_level={sl} but description mentions no defenses. "
+                    "Challenge may not match the requested hardening level."
+                )
 
         challenge["evaluation_notes"] = notes if notes else ["No adjustments needed."]
         challenge["evaluated_by"] = "Groq Llama 3.3 70B"
@@ -314,7 +448,10 @@ class BossGovernorAI:
             "2. EDUCATIONAL VALUE: Must teach a real security concept\n"
             "3. ETHICS: No challenges promoting illegal activity outside lab environment\n"
             "4. QUALITY: Description must be clear, flag must be reasonable\n"
-            "5. DIFFICULTY ACCURACY: Difficulty rating must match the actual complexity\n\n"
+            "5. DIFFICULTY ACCURACY: Difficulty rating must match the actual complexity\n"
+            "6. SECURITY LEVEL COHERENCE: If a security_level is specified (1-5), the "
+            "defensive measures described must match that level. SL1=no defenses, "
+            "SL3=industry-standard with one bypass, SL5=production-grade defense-in-depth\n\n"
             "Respond with a JSON object:\n"
             '{"approved": true/false, "reason": "1-2 sentence explanation of your decision"}'
         )
@@ -379,17 +516,24 @@ class AICouncil:
         self.boss = BossGovernorAI()               # Mistral AI (BOSS)
 
         logger.info(
-            "AI Council initialized — Designer: GPT-4o | Architect: Gemini | "
-            "Evaluator: Groq | Boss: Mistral"
+            "AI Council initialized — Designer: GPT-4o (fallback: Claude) | "
+            "Architect: Gemini | Evaluator: Groq | Boss: Mistral"
         )
 
     def get_council_status(self) -> dict:
         """Return the status of all council members."""
+        if self.ctf_designer.primary.is_available:
+            designer_status, designer_model = "active", "OpenAI GPT-4o"
+        elif self.ctf_designer.fallback.is_available:
+            designer_status, designer_model = "fallback", "Anthropic Claude"
+        else:
+            designer_status, designer_model = "mock", "Mock Data"
+
         return {
             "ctf_designer": {
                 "role": "CTF Challenge Designer",
-                "model": "OpenAI GPT-4o",
-                "status": "active" if self.ctf_designer.provider.is_available else "mock",
+                "model": designer_model,
+                "status": designer_status,
             },
             "lab_architect": {
                 "role": "Lab Environment Architect",
@@ -412,16 +556,30 @@ class AICouncil:
     # Public orchestration methods
     # --------------------------------------------------------------------- #
 
-    def generate_ctf_challenge(self, topic: str | None = None) -> dict:
+    def generate_ctf_challenge(
+        self,
+        topic: str | None = None,
+        security_level: int = 1,
+        difficulty: str | None = None,
+        category: str | None = None,
+    ) -> dict:
         """Full pipeline: Designer (GPT-4o) → Evaluator (Groq) → Boss (Mistral).
 
         Returns challenge dict with approval status, evaluation notes,
         and which AI handled each stage.
         """
-        logger.info("CTF pipeline started — topic: %s", topic or "random")
+        logger.info(
+            "CTF pipeline started — topic: %s, security_level: %s, category: %s",
+            topic or "random", security_level, category or "any",
+        )
 
         # Step 1 — OpenAI GPT-4o designs the challenge
-        challenge = self.ctf_designer.design(topic)
+        challenge = self.ctf_designer.design(
+            topic=topic,
+            security_level=security_level,
+            difficulty=difficulty,
+            category=category,
+        )
         logger.info("Step 1 DONE — Designer created: %s", challenge.get("title"))
 
         # Step 2 — Groq evaluates quality and fixes issues

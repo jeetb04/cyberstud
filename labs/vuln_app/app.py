@@ -25,6 +25,13 @@ DB_PATH = "vuln_lab.db"
 UPLOAD_FOLDER = "uploads"
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
+# Per-spawn flags injected by the backend (one HMAC per slot per user+lab).
+# Falls back to legacy hard-coded values for local dev when the lab is run
+# directly without the backend orchestrator.
+FLAG_SQL = os.environ.get("FLAG_SQL") or os.environ.get("FLAG") or "FLAG{sql_master_2024}"
+FLAG_UPLOAD = os.environ.get("FLAG_UPLOAD") or "FLAG{upload_ninja_2024}"
+FLAG_PANEL = os.environ.get("FLAG_PANEL") or "FLAG{secret_panel_found}"
+
 
 def init_db():
     """Initialize the SQLite database with pre-seeded users."""
@@ -41,14 +48,20 @@ def init_db():
         )
     """
     )
-    # Pre-seed users
+    # Pre-seed users. The admin's secret column holds the per-spawn FLAG_SQL,
+    # so any user who recovers it via SQL injection wins their own flag.
+    # Force-update on every init to keep flags in sync with current env vars
+    # (rotation-friendly).
     try:
         cursor.execute(
             "INSERT INTO users (username, password, role, secret) VALUES (?, ?, ?, ?)",
-            ("admin", "admin123", "admin", "FLAG{sql_master_2024}"),
+            ("admin", "admin123", "admin", FLAG_SQL),
         )
     except sqlite3.IntegrityError:
-        pass
+        cursor.execute(
+            "UPDATE users SET secret = ? WHERE username = ?",
+            (FLAG_SQL, "admin"),
+        )
     try:
         cursor.execute(
             "INSERT INTO users (username, password, role, secret) VALUES (?, ?, ?, ?)",
@@ -156,7 +169,7 @@ def upload():
 
                 # Check if the uploaded file is a dangerous type
                 if f.filename.endswith((".php", ".py", ".sh", ".jsp", ".asp", ".aspx")):
-                    flag = "FLAG{upload_ninja_2024}"
+                    flag = FLAG_UPLOAD
 
     # List all uploaded files
     uploaded_files = os.listdir(UPLOAD_FOLDER)
@@ -175,10 +188,7 @@ def uploaded_file(filename):
     return send_from_directory(UPLOAD_FOLDER, filename)
 
 
-@app.route("/secret-admin-panel")
-def secret_admin_panel():
-    return render_template_string(
-        """
+SECRET_PANEL_TEMPLATE = """
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -224,7 +234,7 @@ def secret_admin_panel():
     <div class="container">
         <h1>Secret Admin Panel</h1>
         <p class="congrats">Congratulations! You found the hidden panel!</p>
-        <div class="flag-box">FLAG{secret_panel_found}</div>
+        <div class="flag-box">{{ flag }}</div>
         <p>You discovered this page through directory enumeration or source code analysis.</p>
         <p>In real-world scenarios, hidden admin panels are a common vulnerability.</p>
         <a href="/dashboard" style="color: #e94560; text-decoration: none;">Back to Dashboard</a>
@@ -232,10 +242,15 @@ def secret_admin_panel():
 </body>
 </html>
 """
-    )
+
+
+@app.route("/secret-admin-panel")
+def secret_admin_panel():
+    return render_template_string(SECRET_PANEL_TEMPLATE, flag=FLAG_PANEL)
 
 
 
 if __name__ == "__main__":
     init_db()
-    app.run(host="0.0.0.0", port=5000, debug=True)
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(host="0.0.0.0", port=port, debug=False)

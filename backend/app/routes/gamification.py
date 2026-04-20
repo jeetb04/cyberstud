@@ -12,6 +12,7 @@ from app.models.models import (
     CTFSubmission,
     User,
     UserBadge,
+    UserPathProgress,
     UserSkill,
 )
 from app.routes.auth import get_current_user
@@ -44,6 +45,8 @@ BADGE_DEFINITIONS = [
     {"name": "Elite", "description": "Earn 5000 XP", "icon": "crown"},
     {"name": "Speed Demon", "description": "Solve 3 challenges in one day", "icon": "lightning"},
     {"name": "Perfectionist", "description": "Solve all challenges in a category", "icon": "check"},
+    {"name": "Path Master", "description": "Complete your first learning path", "icon": "trophy"},
+    {"name": "Scholar", "description": "Complete 3 learning paths", "icon": "scroll"},
 ]
 
 CATEGORY_BADGE_MAP = {
@@ -265,6 +268,20 @@ def check_and_award_badges(db: Session, user: User) -> List[str]:
     # Perfectionist
     if _check_perfectionist(db, user.id):
         _try_award("Perfectionist")
+
+    # Learning-path completion badges
+    completed_paths = (
+        db.query(func.count(UserPathProgress.id))
+        .filter(
+            UserPathProgress.user_id == user.id,
+            UserPathProgress.completed_at.isnot(None),
+        )
+        .scalar()
+    ) or 0
+    if completed_paths >= 1:
+        _try_award("Path Master")
+    if completed_paths >= 3:
+        _try_award("Scholar")
 
     if newly_awarded:
         db.commit()

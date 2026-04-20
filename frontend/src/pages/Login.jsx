@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../App';
 import API from '../api/axios';
+import { formatApiError } from '../api/errors';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -29,8 +30,7 @@ export default function Login() {
       login(token, userRes.data);
       navigate('/dashboard');
     } catch (err) {
-      const detail = err.response?.data?.detail;
-      setError(detail || 'Login failed. Check your credentials.');
+      setError(formatApiError(err, 'Login failed. Check your credentials.'));
     } finally {
       setLoading(false);
     }

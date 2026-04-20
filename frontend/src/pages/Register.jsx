@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import API from '../api/axios';
+import { formatApiError } from '../api/errors';
+import PasswordHints, { checkPassword } from '../components/PasswordHints';
 
 export default function Register() {
   const [username, setUsername] = useState('');
@@ -11,19 +13,27 @@ export default function Register() {
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
+  const pwCheck = checkPassword(password);
+  const formValid = username.trim().length >= 3 && email.includes('@') && pwCheck.valid;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setSuccess('');
-    setLoading(true);
 
+    // Pre-validate so the user gets immediate feedback without waiting on a 422 round-trip
+    if (!pwCheck.valid) {
+      setError('Password does not meet the policy. See requirements below the field.');
+      return;
+    }
+
+    setLoading(true);
     try {
       await API.post('/auth/register', { username, email, password });
       setSuccess('Account created successfully! Redirecting to login...');
       setTimeout(() => navigate('/'), 2000);
     } catch (err) {
-      const detail = err.response?.data?.detail;
-      setError(detail || 'Registration failed. Please try again.');
+      setError(formatApiError(err, 'Registration failed. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -100,15 +110,17 @@ export default function Register() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                minLength={6}
+                minLength={12}
+                maxLength={128}
                 className="w-full px-4 py-2.5 bg-cyber-bg border border-cyber-border rounded text-gray-200 placeholder-gray-600 focus:outline-none focus:border-neon-green/50 focus:ring-1 focus:ring-neon-green/30 transition-all"
-                placeholder="Minimum 6 characters"
+                placeholder="Min 12 chars; mix letters, digits, symbols"
               />
+              <PasswordHints password={password} />
             </div>
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !formValid}
               className="w-full py-2.5 bg-neon-green/10 border border-neon-green/40 text-neon-green rounded font-semibold hover:bg-neon-green/20 hover:shadow-neon transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading ? (

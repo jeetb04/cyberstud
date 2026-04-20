@@ -9,6 +9,10 @@ import Scoreboard from './pages/Scoreboard';
 import Admin from './pages/Admin';
 import Profile from './pages/Profile';
 import LearningPaths from './pages/LearningPaths';
+import Assistant from './pages/Assistant';
+import Writeups from './pages/Writeups';
+import CurateQueue from './pages/CurateQueue';
+import CTFDesigner from './pages/CTFDesigner';
 
 // Auth Context
 export const AuthContext = createContext(null);
@@ -92,6 +96,8 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route path="/ctf-designer" element={<ProtectedRoute><CTFDesigner /></ProtectedRoute>} />
+          <Route path="/assistant" element={<ProtectedRoute><Assistant /></ProtectedRoute>} />
           <Route path="/paths" element={<ProtectedRoute><LearningPaths /></ProtectedRoute>} />
           <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
           <Route
@@ -99,6 +105,22 @@ export default function App() {
             element={
               <ProtectedRoute adminOnly>
                 <Admin />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/curate"
+            element={
+              <ProtectedRoute adminOnly>
+                <CurateQueue />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/writeups/:challengeId"
+            element={
+              <ProtectedRoute>
+                <Writeups />
               </ProtectedRoute>
             }
           />

@@ -14,6 +14,7 @@ export default function Dashboard() {
   const [error, setError] = useState('');
   const [gamification, setGamification] = useState(null);
   const [dailyChallenge, setDailyChallenge] = useState(null);
+  const [myPaths, setMyPaths] = useState([]);
 
   const fetchLabs = async () => {
     try {
@@ -62,11 +63,21 @@ export default function Dashboard() {
     }
   };
 
+  const fetchMyPaths = async () => {
+    try {
+      const res = await API.get('/learning/my-paths');
+      setMyPaths(res.data || []);
+    } catch {
+      // my-paths not available (e.g. fresh user)
+    }
+  };
+
   useEffect(() => {
     fetchLabs();
     fetchScore();
     fetchGamification();
     fetchDaily();
+    fetchMyPaths();
   }, []);
 
   const startLab = async () => {
@@ -132,6 +143,50 @@ export default function Dashboard() {
           <p className="text-3xl font-bold text-red-400 mt-1">{gamification?.streak_days ?? 0}<span className="text-lg ml-1">d</span></p>
         </div>
       </div>
+
+      {/* Continue Learning — in-progress paths */}
+      {myPaths.filter((p) => !p.completed_at && p.current_challenge_id).length > 0 && (
+        <div className="bg-cyber-card border border-purple-500/30 rounded-lg p-6 mb-8">
+          <h2 className="text-lg font-semibold text-purple-300 flex items-center gap-2 mb-4">
+            <span className="text-2xl">📚</span> Continue Learning
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {myPaths
+              .filter((p) => !p.completed_at && p.current_challenge_id)
+              .slice(0, 4)
+              .map((p) => {
+                const pct = p.total_challenges > 0
+                  ? Math.round((p.solved_count / p.total_challenges) * 100)
+                  : 0;
+                return (
+                  <Link
+                    key={p.path_id}
+                    to={`/ctf?fromPath=${p.path_id}&challengeId=${p.current_challenge_id}`}
+                    className="block p-4 bg-cyber-bg border border-cyber-border rounded hover:border-purple-500/40 hover:bg-purple-500/5 transition-all group"
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <h3 className="text-gray-200 font-bold group-hover:text-purple-300 transition-colors">
+                        {p.path_name}
+                      </h3>
+                      <span className="text-xs text-gray-500 font-mono">
+                        {p.solved_count}/{p.total_challenges}
+                      </span>
+                    </div>
+                    <div className="w-full bg-gray-800 rounded-full h-1.5 mb-2">
+                      <div
+                        className="bg-purple-400 h-1.5 rounded-full transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <p className="text-xs text-gray-400 truncate">
+                      Next: <span className="text-neon-cyan">{p.current_challenge_title}</span>
+                    </p>
+                  </Link>
+                );
+              })}
+          </div>
+        </div>
+      )}
 
       {/* Daily Challenge */}
       {dailyChallenge && (
